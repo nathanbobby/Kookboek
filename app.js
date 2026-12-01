@@ -171,7 +171,13 @@ async function sync(melding = true) {
     if (!d.recepten.length && S.data.recepten.length) throw new Error('Google Sheet is leeg; lokale data behouden');
     const voor = S.data.recepten.length;
     // recepten die nog in de wachtrij staan lokaal behouden
-    S.wachtrij.forEach(w => { if (!d.recepten.find(x => x.id === w.recept.id || x.naam === w.recept.naam)) d.recepten.push(w.recept); });
+    S.wachtrij.forEach(w => { if (!w.recept) return; if (!d.recepten.find(x => x.id === w.recept.id || x.naam === w.recept.naam)) d.recepten.push(w.recept); });
+    // weekmenu: de nieuwste versie (volgens 'bewaard') wint; een lokaal menu dat nog verstuurd moet blijft staan
+    if (d.weekmenu && d.weekmenu.bewaard && !S.wachtrij.some(w => w.actie === 'weekmenu') &&
+        (!S.weekmenu || !S.weekmenu.bewaard || d.weekmenu.bewaard > S.weekmenu.bewaard)) {
+      S.weekmenu = d.weekmenu; opslag.set('weekmenu', d.weekmenu);
+      opslag.set('wmInstellingen', Object.assign({}, d.weekmenu.instellingen, { start: d.weekmenu.start }));
+    }
     if (!d.categorieen || !d.categorieen.length) d.categorieen = S.data.categorieen;
     zetData(d); await cacheSchrijf(d);
     S.laatsteSync = new Date().toISOString(); opslag.set('laatsteSync', S.laatsteSync);
@@ -227,6 +233,7 @@ function render(nav) {
     if (wide) document.body.classList.add('wide-single');
     const el = $('#listPane');
     if (r.naam === 'boodschappen') renderBoodschappen(el);
+    else if (r.naam === 'weekmenu') renderWeekmenu(el);
     else if (r.naam === 'info') renderInfo(el, r.arg);
     else if (r.naam === 'instellingen') renderInstellingen(el);
     else if (r.naam === 'nieuw' || r.naam === 'bewerk') renderFormulier(el, r.arg);
@@ -618,6 +625,7 @@ function renderInstellingen(el) {
       <label class="field"><span>Web-app-adres (Apps Script) <small>eindigt op /exec ${CFG.dataUrl ? '– standaard al ingesteld in config.js' : ''}</small></span><input type="url" id="sUrl" value="${esc(i.dataUrl)}" placeholder="${esc(CFG.dataUrl || 'https://script.google.com/macros/s/…/exec')}"></label>
       <label class="field"><span>Schrijfsleutel <small>nodig om vanuit de app recepten op te slaan</small></span><input type="password" id="sKey" value="${esc(i.sleutel)}" autocomplete="off"></label>
       <label class="field"><span>Link naar je Google Sheet <small>optioneel</small></span><input type="url" id="sSheet" value="${esc(i.sheetUrl)}" placeholder="${esc(CFG.sheetUrl || 'https://docs.google.com/spreadsheets/d/…')}"></label>
+      <label class="field"><span>Kcal-doel per dag <small>voor de geplande maaltijden in het weekmenu; leeg = uit</small></span><input type="number" min="0" step="50" id="sKcal" value="${esc(i.kcalDoel || '')}" placeholder="bv. 2200"></label>
       <label class="field"><span>Weergave</span><select class="input" id="sThema"><option value="">Volgens toestel</option><option value="light" ${i.thema === 'light' ? 'selected' : ''}>Licht</option><option value="dark" ${i.thema === 'dark' ? 'selected' : ''}>Donker</option></select></label>
       <button class="btn primary" id="sBewaar">Opslaan</button></div>
     <div class="section"><h3>Back-up</h3><p style="margin-top:0">Download alle recepten zoals ze nu op dit toestel staan (JSON).</p><button class="btn" id="export">Download back-up</button></div>
@@ -626,7 +634,7 @@ function renderInstellingen(el) {
   renderStatus();
   $('#syncNu', el).onclick = () => sync(true);
   $('#sBewaar', el).onclick = () => {
-    Object.assign(S.instellingen, { dataUrl: $('#sUrl', el).value.trim(), sleutel: $('#sKey', el).value.trim(), sheetUrl: $('#sSheet', el).value.trim(), thema: $('#sThema', el).value });
+    Object.assign(S.instellingen, { dataUrl: $('#sUrl', el).value.trim(), sleutel: $('#sKey', el).value.trim(), sheetUrl: $('#sSheet', el).value.trim(), thema: $('#sThema', el).value, kcalDoel: $('#sKcal', el).value.trim() });
     opslag.set('instellingen', S.instellingen); thema(); toast('Instellingen bewaard'); renderInstellingen(el); if (dataUrl()) sync(true);
   };
   $('#export', el).onclick = () => {
